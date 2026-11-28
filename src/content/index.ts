@@ -7,6 +7,11 @@ import { HandleTypeahead } from '../parsers/search';
 import { HandleUnblock } from '../parsers/unblock';
 import './startup.ts';
 import { HandleRecommendations, HandleUserByScreenName } from '../parsers/user';
+import { HandleShapeBasedResponse } from '../parsers/generic';
+
+// operations that aren't handled by name above, but are known to carry tweets or users.
+// keep this in sync with the request regex in injected/inject.ts
+const GenericOperationRegex = /^(?:\w*Timeline|UserTweets(?:AndReplies)?|UserByRestId|TweetResultByRestId)$/;
 
 function compileConfig(config: Config): CompiledConfig {
 	return {
@@ -98,6 +103,11 @@ function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 				case 'recommendations.json':
 					return HandleRecommendations(e, parsed_body, compileConfig(config));
 				default:
+					if (GenericOperationRegex.test(e.detail.parsedUrl[1])) {
+						// x renames graphql operations fairly often. anything that looks like a timeline
+						// or a tweet/user lookup is handled by finding user objects by shape, not by path
+						return HandleShapeBasedResponse(e, parsed_body, compileConfig(config));
+					}
 					console.error(
 						logstr,
 						"found an unexpected url that we don't know how to handle",

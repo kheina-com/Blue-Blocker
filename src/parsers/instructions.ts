@@ -1,6 +1,7 @@
 import { api, logstr, EventKey, ErrorEvent } from '../constants';
 import { BlockBlueVerified } from '../shared';
 import { getScreenName, getUserName, isFollowing } from '../utilities';
+import { HandleShapeBasedResponse } from './generic';
 // This file contains a bit of a special case for responses. many responses
 // on twitter contain a shared type stored in an "instructions" key within
 // the response body. since it doesn't match one specific request, it has
@@ -41,6 +42,10 @@ const UserObjectPath: string[] = [
 const IgnoreTweetTypes = new Set(['TimelineTimelineCursor', 'TimelineUser']);
 const PromotedStrings = new Set(['suggest_promoted', 'Promoted', 'promoted']);
 
+// counts how many user objects the path-based parser below actually handed to the blocking logic.
+// if it's zero after a parse, x has probably changed the response shape and we fall back to the shape-based parser
+let handledUsers = 0;
+
 function handleUserObject(obj: any, config: CompiledConfig, from_blue: boolean) {
 	let userObj = obj.user_results?.result;
 	if (!userObj) {
@@ -62,6 +67,7 @@ function handleUserObject(obj: any, config: CompiledConfig, from_blue: boolean) 
 		obj.user_results.result.is_blue_verified = true;
 	}
 
+	handledUsers++;
 	BlockBlueVerified(obj.user_results.result, config);
 }
 
@@ -95,6 +101,7 @@ function handleTweetObject(obj: any, config: CompiledConfig, promoted: boolean) 
 	ptr.promoted_tweet = promoted;
 	ptr.is_blue_verified = ptr.is_blue_verified || uses_blue_feats;
 	ptr.used_blue = uses_blue_feats;
+	handledUsers++;
 	BlockBlueVerified(ptr as BlueBlockerUser, config);
 }
 
@@ -169,10 +176,40 @@ export function HandleInstructionsResponse(
 	body: Body,
 	config: CompiledConfig,
 ) {
+	const operation = e.detail.parsedUrl[1];
+	handledUsers = 0;
+	try {
+		handleInstructions(e, body, config);
+	} catch (err) {
+		console.warn(
+			logstr,
+			`path-based parsing of ${operation} failed, falling back to shape-based parsing:`,
+			err,
+		);
+		HandleShapeBasedResponse(e, body, config);
+		return;
+	}
+
+	if (handledUsers === 0) {
+		// the path-based parser ran without errors but never found a user, which is what a
+		// moved or renamed key looks like. an empty timeline is also possible, and harmless to re-walk
+		console.debug(
+			logstr,
+			`path-based parsing of ${operation} found no users, trying shape-based parsing`,
+		);
+		HandleShapeBasedResponse(e, body, config);
+	}
+}
+
+function handleInstructions(
+	e: CustomEvent<BlueBlockerEvent>,
+	body: Body,
+	config: CompiledConfig,
+) {
 	// pull the "instructions" object from the tweet
 	let _instructions = body;
 	let isFailed = false;
-	for (const keys of InstructionsPaths[e.detail.parsedUrl[1]]) {
+	for (const keys of InstructionsPaths[e.detail.parsedUrl[1]] ?? []) {
 		try {
 			for (const key of keys) {
 				// @ts-ignore

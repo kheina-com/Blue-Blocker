@@ -71,9 +71,11 @@ export function HandleUserByScreenName(
 	body: any,
 	config: CompiledConfig,
 ) {
-	let obj = body?.data?.user?.result;
+	// the user is normally returned directly as data.user.result, but older and newer
+	// shapes wrap it in user_results.result or move it to data.user_result.result
+	let obj = body?.data?.user?.result ?? body?.data?.user_result?.result;
 
-	let userObj = obj.user_results?.result;
+	let userObj = obj?.__typename === 'User' ? obj : obj?.user_results?.result;
 	if (!userObj) {
 		console.log(logstr, 'empty user result');
 		return;
@@ -89,5 +91,5 @@ export function HandleUserByScreenName(
 		return;
 	}
 
-	BlockBlueVerified(obj.user_results.result, config);
+	BlockBlueVerified(userObj, config);
 }
