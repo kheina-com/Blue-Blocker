@@ -61,9 +61,9 @@ export function SetHeaders(headers: { [k: string]: string }) {
 	});
 }
 
-setInterval(blockCache.clear, 10 * 60e3); // clear the cache every 10 minutes
+setInterval(() => blockCache.clear(), 10 * 60e3); // clear the cache every 10 minutes
 // this is just here so we don't double add users unnecessarily (and also overwrite name)
-setInterval(UnblockCache.clear, 10 * 60e3);
+setInterval(() => UnblockCache.clear(), 10 * 60e3);
 
 const twitterWindowRegex = /^https?:\/\/(?:\w+\.)?(?:twitter|x)\.com(?=$|\/)/;
 
@@ -523,89 +523,6 @@ function blockUser(user: BlockUser, attempt = 1) {
 								error,
 							);
 						}
-
-						const options: {
-							body: string;
-							headers: { [k: string]: string };
-							method: string;
-							credentials: RequestCredentials;
-						} = {
-							body,
-							headers,
-							method: 'POST',
-							credentials: 'include',
-						};
-
-						fetch(url, options)
-							.then(response => {
-								console.debug(
-									logstr,
-									`${config.mute ? 'mute' : 'block'} response:`,
-									response,
-								);
-
-								if (response.status === 403 || response.status === 401) {
-									// user has been logged out, we need to stop queue and re-add
-									consumer.stop();
-									QueuePush(user);
-									api.storage.local.set({
-										[EventKey]: { type: UserLogoutEvent },
-									});
-									console.log(
-										logstr,
-										'user is logged out, queue consumer has been halted.',
-									);
-								} else if (response.status === 404) {
-									AddUserBlockHistory(user, HistoryStateGone).catch(e =>
-										console.error(logstr, e),
-									);
-									console.log(
-										logstr,
-										`could not ${
-											config.mute ? 'mute' : 'block'
-										} ${FormatLegacyName(user.user)}, user no longer exists`,
-									);
-								} else if (response.status >= 300) {
-									consumer.stop();
-									QueuePush(user);
-									console.error(
-										logstr,
-										`failed to ${
-											config.mute ? 'mute' : 'block'
-										} ${FormatLegacyName(
-											user.user,
-										)}, consumer stopped just in case.`,
-										response,
-									);
-								} else {
-									blockCounter.increment();
-									AddUserBlockHistory(user).catch(e => console.error(logstr, e));
-									console.log(
-										logstr,
-										`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(
-											user.user,
-										)} due to ${ReasonMap[user.reason]}.`,
-									);
-									api.storage.local.set({
-										[EventKey]: { type: UserBlockedEvent, ...user },
-									});
-								}
-							})
-							.catch(error => {
-								if (attempt < 3) {
-									blockUser(user, attempt + 1);
-								} else {
-									QueuePush(user);
-									console.error(
-										logstr,
-										`failed to ${
-											config.mute ? 'mute' : 'block'
-										} ${FormatLegacyName(user.user)}:`,
-										user,
-										error,
-									);
-								}
-							});
 					});
 			});
 	});
